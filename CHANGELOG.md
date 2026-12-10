@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - Remove support for deprecated Python version 3.8
 
+### Fixed
+- `$slice` and `$elemMatch` projections now return copies instead of references into the stored
+  document, so mutating a projected document no longer changes the database.
+
 
 ## [4.3.0] - 2024-11-16
 ### Added

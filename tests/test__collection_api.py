@@ -8282,3 +8282,26 @@ class CollectionAPITest(TestCase):
         col.find()
         with self.assertRaises(TypeError):
             col.find(allow_disk_use=1)
+
+
+class ProjectionOperatorCopyTest(TestCase):
+    def setUp(self):
+        self.collection = mongomock.MongoClient().db.collection
+
+    def test__slice_projection_returns_independent_document(self):
+        self.collection.insert_one(
+            {'_id': 1, 'items': [{'nested': {'value': 1}}, {'nested': {'value': 2}}]}
+        )
+        projected = self.collection.find_one({'_id': 1}, {'items': {'$slice': 1}})
+        projected['items'][0]['nested']['value'] = 99
+        self.assertEqual(1, self.collection.find_one({'_id': 1})['items'][0]['nested']['value'])
+
+    def test__elem_match_projection_returns_independent_document(self):
+        self.collection.insert_one(
+            {'_id': 1, 'items': [{'nested': {'value': 1}}, {'nested': {'value': 2}}]}
+        )
+        projected = self.collection.find_one(
+            {'_id': 1}, {'items': {'$elemMatch': {'nested.value': 1}}}
+        )
+        projected['items'][0]['nested']['value'] = 99
+        self.assertEqual(1, self.collection.find_one({'_id': 1})['items'][0]['nested']['value'])

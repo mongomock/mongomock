@@ -1336,13 +1336,13 @@ class Collection:
 
         return result
 
-    def _apply_projection_operators(self, ops, doc, doc_copy):
+    def _apply_projection_operators(self, ops, doc, doc_copy, container):
         """Applies projection operators to copied document."""
         for field, op in ops.items():
             if field not in doc_copy:
                 if field in doc:
                     # field was not copied yet (since we are in include mode)
-                    doc_copy[field] = doc[field]
+                    doc_copy[field] = _copy_field(doc[field], container)
                 else:
                     # field doesn't exist in original document, no work to do
                     continue
@@ -1375,7 +1375,7 @@ class Collection:
                     slice_ = slice(start, end)
 
                 if slice_:
-                    doc_copy[field] = doc_copy[field][slice_]
+                    doc_copy[field] = _copy_field(doc_copy[field][slice_], container)
                 else:
                     raise OperationFailure(
                         f'Unsupported slice value {op_value} for slicing operation: {op}'
@@ -1388,7 +1388,7 @@ class Collection:
                     for item in doc_copy[field]:
                         if filter_applies(op['$elemMatch'], item):
                             matched = True
-                            doc_copy[field] = [item]
+                            doc_copy[field] = [_copy_field(item, container)]
                             break
 
                     # nothing have matched
@@ -1444,7 +1444,7 @@ class Collection:
         fields['_id'] = id_value  # put _id back in fields
 
         # time to apply the projection operators and put back their fields
-        self._apply_projection_operators(projection_operators, doc, doc_copy)
+        self._apply_projection_operators(projection_operators, doc, doc_copy, container)
         for field, op in projection_operators.items():
             fields[field] = op
         return doc_copy
