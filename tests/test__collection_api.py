@@ -6051,7 +6051,7 @@ class CollectionAPITest(TestCase):
             collection.insert_one({'$foo': 'bar'})
         self.assertEqual(
             str(cm.exception),
-            'Top-level field names cannot start with the "$" sign (found: $foo)',
+            'Top-level field names cannot start with the "$"' ' sign (found: $foo)',
         )
         with self.assertRaises(InvalidDocument):
             collection.insert_one({'foo': {'foo\0bar': 'bar'}})
@@ -7235,7 +7235,8 @@ class CollectionAPITest(TestCase):
         self.assertEqual(
             datetime(2000, 1, 1, 10, 30, 30, 12000),
             stored_document['date'],
-            msg='The stored document holds a date as timezone naive UTC and without microseconds',
+            msg='The stored document holds a date as timezone naive UTC and without '
+            'microseconds',
         )
 
         # The objects are not linked: modifying the inserted document or the fetched one will
