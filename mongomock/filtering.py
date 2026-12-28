@@ -6,7 +6,10 @@ import uuid
 from datetime import datetime
 from typing import ClassVar
 
+from packaging import version
 from sentinels import NOTHING
+
+import mongomock
 
 from . import OperationFailure
 from .helpers import ObjectId
@@ -449,33 +452,33 @@ def _combine_regex_options(search):
     if not isinstance(search['$options'], str):
         raise OperationFailure('$options has to be a string')
 
-    options = None
-    for option in search['$options']:
-        if option not in 'imxs':
+    regex = search['$regex']
+    options = search['$options']
+    # An empty $options may precede a flagged pattern but not follow it.
+    if (
+        isinstance(regex, _RE_TYPES)
+        and regex.flags
+        and (options or list(search).index('$regex') < list(search).index('$options'))
+    ):
+        raise OperationFailure('Options set in both $regex and $options')
+
+    flags = 0
+    for option in options:
+        if option not in 'imxsu':
+            # MongoDB 5 ignores unknown match flags. Newer servers reject them.
+            if version.parse(mongomock.SERVER_VERSION) >= version.parse('6'):
+                raise OperationFailure(f'invalid flag in regex options: {option}')
             continue
-        re_option = getattr(re, option.upper())
-        if options is None:
-            options = re_option
-        else:
-            options |= re_option
+        flags |= getattr(re, option.upper())
 
     search_copy = dict(search)
     del search_copy['$options']
 
-    if options is None:
-        return search_copy
-
-    if isinstance(search['$regex'], _RE_TYPES):
-        if isinstance(search['$regex'], RE_TYPE):
-            search_copy['$regex'] = re.compile(
-                search['$regex'].pattern, search['$regex'].flags | options
-            )
+    if flags:
+        if isinstance(regex, _RE_TYPES):
+            search_copy['$regex'] = re.compile(regex.pattern, flags)
         else:
-            # bson.Regex
-            regex = search['$regex']
-            search_copy['$regex'] = regex.__class__(regex.pattern, regex.flags | options)
-    else:
-        search_copy['$regex'] = re.compile(search['$regex'], options)
+            search_copy['$regex'] = re.compile(regex, flags)
     return search_copy
 
 
