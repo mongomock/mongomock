@@ -7655,12 +7655,16 @@ class CollectionAPITest(TestCase):
             {'startDate': '$start', 'unit': 'fortnight', 'amount': 1},
             {'startDate': '$start', 'unit': 'day', 'amount': 1.5},
             {'startDate': '$start', 'unit': 'day', 'amount': 'one'},
+            {'startDate': '$start', 'unit': 'day', 'amount': float('nan')},
+            {'startDate': '$start', 'unit': 'day', 'amount': float('inf')},
+            {'startDate': '$start', 'unit': 'day', 'amount': float('-inf')},
+            {'startDate': '$start', 'unit': ['day'], 'amount': 1},
             {'startDate': 'not a date', 'unit': 'day', 'amount': 1},
         ):
-            with self.subTest(args=args), self.assertRaises(mongomock.OperationFailure):
-                self.db.collection.aggregate(
-                    [{'$project': {'_id': 0, 'result': {'$dateSubtract': args}}}]
-                )
+            for operator in ('$dateAdd', '$dateSubtract'):
+                expr = {operator: args}
+                with self.subTest(expr=expr), self.assertRaises(mongomock.OperationFailure):
+                    self.db.collection.aggregate([{'$project': {'_id': 0, 'result': expr}}])
 
     def test__aggregate_date_from_parts(self):
         collection = self.db.collection

@@ -768,11 +768,15 @@ class _Parser:
                 f'{operator} requires startDate to be convertible to a date, '
                 f'found: {type(start_date).__name__}'
             )
+        if not isinstance(unit, str):
+            raise OperationFailure(
+                f'{operator} requires unit to be a string, found: {type(unit).__name__}'
+            )
         if isinstance(amount, bool) or not isinstance(amount, (int, float, decimal.Decimal)):
             raise OperationFailure(
                 f'{operator} expects integer amount of time units, found: {type(amount).__name__}'
             )
-        if amount != int(amount):
+        if not math.isfinite(amount) or amount != int(amount):
             raise OperationFailure(
                 f'{operator} expects integer amount of time units, found: {amount}'
             )
