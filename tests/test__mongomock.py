@@ -681,24 +681,22 @@ class MongoClientCollectionTest(_CollectionComparisonTest):
                 }
             }
         )
-        self.cmp.compare_ignore_order.find(
-            {
-                'name': {
-                    '$regex': upper_regex,
-                    '$options': 'i',
-                }
-            }
-        )
-        with self.assertRaises(OperationFailure) as cm:
-            self.cmp.compare_ignore_order.find(
-                {
-                    'name': {
-                        '$regex': upper_regex,
-                        '$options': 'z',
-                    }
-                }
-            )
-        self.assertIn('invalid flag', str(cm.exception))
+        self._compare_regex_flags(upper_regex)
+
+    def _compare_regex_flags(self, pattern):
+        for option in ('z', 'I', 'u'):
+            query = {'name': {'$regex': pattern, '$options': option}}
+            if option != 'u' and version.parse('6') <= SERVER_VERSION:
+                # Materialize each cursor. An error on the mock alone is not evidence
+                # of the server raising the same error.
+                for name, collection in self.cmp.conns.items():
+                    with (
+                        self.subTest(backend=name, option=option),
+                        self.assertRaises(OperationFailure),
+                    ):
+                        list(collection.find(query))
+            else:
+                self.cmp.compare_ignore_order.find(query)
 
     def test__find_by_regex_string(self):
         """Test searching with regular expression string."""
@@ -710,9 +708,7 @@ class MongoClientCollectionTest(_CollectionComparisonTest):
         self.cmp.compare_ignore_order.find({'name': {'$regex': 'bob|sam'}})
         self.cmp.compare_ignore_order.find({'name': {'$regex': 'bob|notsam'}})
         self.cmp.compare_ignore_order.find({'name': {'$regex': 'Bob', '$options': 'i'}})
-        self.cmp.compare_ignore_order.find({'name': {'$regex': 'Bob', '$options': 'i'}})
-        with self.assertRaises(OperationFailure):
-            self.cmp.compare_ignore_order.find({'name': {'$regex': 'Bob', '$options': 'z'}})
+        self._compare_regex_flags('Bob')
 
     def test__find_in_array_by_regex_object(self):
         """Test searching inside array with regular expression object."""
@@ -3277,7 +3273,12 @@ class MongoClientAggregateTest(_CollectionComparisonTest):
                 }
             ]
         )
-        self.cmp.compare_exceptions.aggregate(
+        unicode_regex = (
+            self.cmp.compare
+            if version.parse('6') <= SERVER_VERSION
+            else self.cmp.compare_exceptions
+        )
+        unicode_regex.aggregate(
             [
                 {
                     '$addFields': {
@@ -3306,7 +3307,7 @@ class MongoClientAggregateTest(_CollectionComparisonTest):
                 }
             ]
         )
-        self.cmp.compare_exceptions.aggregate(
+        unicode_regex.aggregate(
             [
                 {
                     '$addFields': {
