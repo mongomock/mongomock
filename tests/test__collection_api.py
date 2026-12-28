@@ -669,6 +669,59 @@ class CollectionAPITest(TestCase):
         doc.pop('_id')
         self.assertDictEqual(doc, update)
 
+    def test__find_one_and_update_sort_excluding_id(self):
+        self.db.collection.insert_many(
+            [
+                {'_id': 1, 'field1': 'mydata', 'field2': 10},
+                {'_id': 2, 'field1': 'mydata', 'field2': 20},
+            ]
+        )
+
+        found = self.db.collection.find_one_and_update(
+            {'field1': 'mydata'},
+            {'$set': {'field1': 'mynewdata'}},
+            projection={'_id': False},
+            sort=[('field2', -1)],
+        )
+        self.assertEqual(found, {'field1': 'mydata', 'field2': 20})
+        self.assertEqual(self.db.collection.find_one({'_id': 2})['field1'], 'mynewdata')
+        self.assertEqual(self.db.collection.find_one({'_id': 1})['field1'], 'mydata')
+
+        after = self.db.collection.find_one_and_update(
+            {'field1': 'mydata'},
+            {'$set': {'field1': 'updated_after'}},
+            projection={'_id': False},
+            sort=[('field2', 1)],
+            return_document=ReturnDocument.AFTER,
+        )
+        self.assertEqual(after, {'field1': 'updated_after', 'field2': 10})
+
+    def test__find_one_and_modify_empty_projection_and_delete(self):
+        self.db.collection.insert_many(
+            [
+                {'_id': 1, 'k': 'v', 'rank': 1},
+                {'_id': 2, 'k': 'v', 'rank': 2},
+            ]
+        )
+        before = self.db.collection.find_one_and_replace(
+            {'k': 'v'},
+            {'k': 'replaced', 'rank': 2},
+            projection={'_id': 0, 'missing': 1},
+            sort=[('rank', -1)],
+        )
+        self.assertEqual(before, {})
+        self.assertEqual(self.db.collection.find_one({'_id': 2})['k'], 'replaced')
+        self.assertEqual(self.db.collection.find_one({'_id': 1})['k'], 'v')
+
+        deleted = self.db.collection.find_one_and_delete(
+            {'rank': {'$gte': 1}},
+            projection={'_id': False},
+            sort=[('rank', -1)],
+        )
+        self.assertEqual(deleted, {'k': 'replaced', 'rank': 2})
+        self.assertIsNone(self.db.collection.find_one({'_id': 2}))
+        self.assertIsNotNone(self.db.collection.find_one({'_id': 1}))
+
     def test__find_in_empty_collection(self):
         self.db.collection.drop()
 
@@ -703,50 +756,60 @@ class CollectionAPITest(TestCase):
 
         self.assertTrue(self.db.collection.find_one({'a': {'$regex': 'tada', '$options': 'i'}}))
         self.assertTrue(self.db.collection.find_one({'a': {'$regex': '^da', '$options': 'im'}}))
-        self.assertFalse(self.db.collection.find_one({'a': {'$regex': 'tada', '$options': 'I'}}))
-        self.assertTrue(self.db.collection.find_one({'a': {'$regex': 'TADA', '$options': 'z'}}))
-        self.assertTrue(
-            self.db.collection.find_one(
-                {
-                    'a': collections.OrderedDict(
-                        [
-                            ('$regex', re.compile('tada')),
-                            ('$options', 'i'),
-                        ]
-                    )
-                }
+        self.assertTrue(self.db.collection.find_one({'a': {'$regex': 'tada', '$options': 'iu'}}))
+        with mock.patch.object(mongomock, 'SERVER_VERSION', '5.0.5'):
+            self.assertFalse(
+                self.db.collection.find_one({'a': {'$regex': 'tada', '$options': 'I'}})
             )
-        )
-        self.assertTrue(
-            self.db.collection.find_one(
-                {
-                    'a': collections.OrderedDict(
-                        [
-                            ('$regex', re.compile('tada', re.IGNORECASE)),
-                            ('$options', 'm'),
-                        ]
-                    )
-                }
-            )
-        )
+            self.assertTrue(self.db.collection.find_one({'a': {'$regex': 'TADA', '$options': 'z'}}))
+        with mock.patch.object(mongomock, 'SERVER_VERSION', '7.0.14'):
+            for options in ('I', 'z', re.I):
+                with self.subTest(options=options), self.assertRaises(mongomock.OperationFailure):
+                    self.db.collection.find_one({'a': {'$regex': 'tada', '$options': options}})
 
-        # Bad type for $options.
+        # Python compiles str patterns with a Unicode flag, even without explicit flags.
+        for pattern in (re.compile('tada'), re.compile('tada', re.I)):
+            for keys in (('$regex', '$options'), ('$options', '$regex')):
+                values = {'$regex': pattern, '$options': 'i'}
+                with (
+                    self.subTest(keys=keys, pattern=pattern),
+                    self.assertRaises(mongomock.OperationFailure),
+                ):
+                    self.db.collection.find_one({'a': {key: values[key] for key in keys}})
+        pattern = re.compile('tada', re.I)
+        self.assertTrue(self.db.collection.find_one({'a': {'$options': '', '$regex': pattern}}))
         with self.assertRaises(mongomock.OperationFailure):
-            self.db.collection.find_one({'a': {'$regex': 'tada', '$options': re.I}})
+            self.db.collection.find_one({'a': {'$regex': pattern, '$options': ''}})
 
-        # Bug https://jira.mongodb.org/browse/SERVER-38621
-        self.assertTrue(
-            self.db.collection.find_one(
-                {
-                    'a': collections.OrderedDict(
-                        [
-                            ('$options', 'i'),
-                            ('$regex', re.compile('tada')),
-                        ]
-                    )
-                }
-            )
-        )
+    def test__aggregate_regex_options_by_server_version(self):
+        self.db.collection.insert_one({'a': 'TADA'})
+
+        def matches(regex, **options):
+            spec = {'input': '$a', 'regex': regex, **options}
+            project = {'$project': {'ok': {'$regexMatch': spec}}}
+            return next(self.db.collection.aggregate([project]))['ok']
+
+        for server in ('5.0.5', '7.0.14'):
+            with (
+                self.subTest(server=server),
+                mock.patch.object(mongomock, 'SERVER_VERSION', server),
+            ):
+                self.assertTrue(matches('tada', options='i'))
+                for invalid in ('I', 'z', 1):
+                    with self.assertRaises(mongomock.OperationFailure):
+                        matches('tada', options=invalid)
+                with self.assertRaises(mongomock.OperationFailure):
+                    matches(re.compile('tada'), options='i')
+                with self.assertRaises(mongomock.OperationFailure):
+                    matches(re.compile('tada', re.ASCII))
+        with mock.patch.object(mongomock, 'SERVER_VERSION', '5.0.5'):
+            with self.assertRaises(mongomock.OperationFailure):
+                matches('tada', options='iu')
+            with self.assertRaises(mongomock.OperationFailure):
+                matches(re.compile('TADA'))
+        with mock.patch.object(mongomock, 'SERVER_VERSION', '7.0.14'):
+            self.assertTrue(matches('tada', options='iu'))
+            self.assertTrue(matches(re.compile('TADA')))
 
     def test__iterate_on_find_and_update(self):
         documents = [{'x': 1, 's': 0}, {'x': 1, 's': 1}, {'x': 1, 's': 2}, {'x': 1, 's': 3}]
@@ -5962,18 +6025,10 @@ class CollectionAPITest(TestCase):
                 }
             )
         )
-        self.assertTrue(
-            self.db.tada.find_one(
-                {
-                    'a': collections.OrderedDict(
-                        [
-                            ('$regex', Regex('tada', re.IGNORECASE)),
-                            ('$options', 'm'),
-                        ]
-                    )
-                }
-            )
-        )
+        with self.assertRaises(mongomock.OperationFailure):
+            self.db.tada.find_one({'a': {'$regex': Regex('tada', 'i'), '$options': 'm'}})
+        project = {'$project': {'ok': {'$regexMatch': {'input': '$a', 'regex': Regex('TADA')}}}}
+        self.assertTrue(next(self.db.tada.aggregate([project]))['ok'])
 
     def test__filter_objects_comparison_unknown_type(self):
         self.db.collection.insert_one({'counts': 3})
