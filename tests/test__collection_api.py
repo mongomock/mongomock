@@ -126,6 +126,15 @@ class CollectionAPITest(TestCase):
         next(cursor)
         self.assertFalse(cursor.alive)
 
+    def test__cursor_alive_with_skip_and_limit(self):
+        self.db.collection.insert_many([{'a': i} for i in range(5)])
+        cursor = self.db.collection.find().skip(1).limit(2)
+        self.assertTrue(cursor.alive)
+        next(cursor)
+        self.assertTrue(cursor.alive)
+        next(cursor)
+        self.assertFalse(cursor.alive)
+
     def test__cursor_collation(self):
         self.db.collection.insert_one({'foo': 'bar'})
         cursor = self.db.collection.find(collation='fr')
