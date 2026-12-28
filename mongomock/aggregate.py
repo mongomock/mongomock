@@ -565,38 +565,33 @@ class _Parser:
                 regex_val = self.parse(values['regex'])
             except KeyError:
                 return False
-            options = None
-            raw_options = values.get('options', '').lower()
+            raw_options = values.get('options', '')
+            if not isinstance(raw_options, str):
+                raise OperationFailure("$regexMatch needs 'options' to be of type string")
+            allowed = 'imxs'
+            if version.parse(mongomock.SERVER_VERSION) >= version.parse('6'):
+                allowed += 'u'
+            flags = 0
             for option in raw_options:
-                if option not in 'imxs':
+                if option not in allowed:
                     raise OperationFailure(f'$regexMatch invalid flag in regex options: {option}')
-                re_option = getattr(re, option.upper())
-                if options is None:
-                    options = re_option
-                else:
-                    options |= re_option
+                flags |= getattr(re, option.upper())
+
             if isinstance(regex_val, str):
-                regex = re.compile(regex_val, options) if options else re.compile(regex_val)
-            elif 'options' in values and regex_val.flags:
-                raise OperationFailure(
-                    "$regexMatch: regex option(s) specified in both 'regex' and 'option' fields"
-                )
-            elif isinstance(regex_val, helpers.RE_TYPE):
-                if options and not regex_val.flags:
-                    regex = re.compile(regex_val.pattern, options)
-                elif regex_val.flags & ~(re.I | re.M | re.X | re.S | re.U):
-                    raise OperationFailure(
-                        f'$regexMatch invalid flag in regex options: {regex_val.flags}'
-                    )
-                else:
-                    regex = regex_val
+                regex = re.compile(regex_val, flags)
             elif isinstance(regex_val, _RE_TYPES):
-                # bson.Regex
+                if 'options' in values and regex_val.flags:
+                    raise OperationFailure(
+                        "$regexMatch: regex option(s) specified in both 'regex' and 'option' fields"
+                    )
+                # Python patterns compiled from str implicitly include Unicode.
+                if regex_val.flags & re.U and 'u' not in allowed:
+                    raise OperationFailure('$regexMatch invalid flag in regex options: u')
                 if regex_val.flags & ~(re.I | re.M | re.X | re.S | re.U):
                     raise OperationFailure(
                         f'$regexMatch invalid flag in regex options: {regex_val.flags}'
                     )
-                regex = re.compile(regex_val.pattern, regex_val.flags or options)
+                regex = re.compile(regex_val.pattern, regex_val.flags or flags)
             else:
                 raise OperationFailure("$regexMatch needs 'regex' to be of type string or regex")
 
