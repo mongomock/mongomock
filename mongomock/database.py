@@ -139,7 +139,7 @@ class Database:
 
             return [
                 name
-                for name in list(self._store._collections)
+                for name in self._get_created_collections()
                 if filter_applies(filter, {field_name: name}) and not name.startswith('system.')
             ]
 

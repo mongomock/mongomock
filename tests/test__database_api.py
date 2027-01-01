@@ -218,6 +218,32 @@ class DatabaseAPITest(TestCase):
         self.database.c.drop()
         self.assertEqual(set(self.database.list_collection_names()), {'a', 'b'})
 
+    def test__list_collection_names_filter_ignores_non_created_collections(self):
+        filters = (
+            None,
+            {'name': 'a'},
+            {'name': {'$eq': 'a'}},
+            {'name': {'$regex': '^a'}},
+            {'name': {'$ne': 'b'}},
+        )
+
+        self.database.a.update_many({}, {'$set': {'x': 1}})
+        for collection_filter in filters:
+            with self.subTest(after='update_many', filter=collection_filter):
+                self.assertEqual([], self.database.list_collection_names(filter=collection_filter))
+
+        self.database.a.insert_one({'x': 1})
+        for collection_filter in filters:
+            with self.subTest(after='insert_one', filter=collection_filter):
+                self.assertEqual(
+                    ['a'], self.database.list_collection_names(filter=collection_filter)
+                )
+
+        self.database.a.drop()
+        for collection_filter in filters:
+            with self.subTest(after='drop', filter=collection_filter):
+                self.assertEqual([], self.database.list_collection_names(filter=collection_filter))
+
     def test__list_collections(self):
         self.database.create_collection('a')
 
